@@ -88,6 +88,16 @@ public final class RadeoniumChunkSectionsToRender {
                 && owned.indexCount() == (owned.vertexCount() / 4) * 6;
     }
 
+    /**
+     * Radeonium model buffers use a sequential QUADS index stream. Their draw
+     * metadata is therefore derived from the owned upload and does not require
+     * Minecraft to have produced a SectionDraw for the same layer.
+     */
+    static SectionMesh.SectionDraw modelOwnedDraw(MinecraftSectionGpuCache.LayerBuffers owned) {
+        if (owned == null || owned.indexCount() <= 0) return null;
+        return new SectionMesh.SectionDraw(owned.indexCount(), null, false);
+    }
+
     public static ChunkSectionsToRender create(
             LevelRenderer renderer,
             Matrix4fc modelViewMatrix,
@@ -150,11 +160,27 @@ public final class RadeoniumChunkSectionsToRender {
                     int sectionInfoIndex = -1;
                     for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
                         SectionMesh.SectionDraw sectionDraw = mesh.getSectionDraw(layer);
-                        SectionRenderDispatcher.RenderSectionBufferSlice slice =
-                                dispatcher.getRenderSectionSlice(mesh, layer);
+                        net.minecraft.core.SectionPos minecraftPosition =
+                                net.minecraft.core.SectionPos.of(section.getSectionNode());
+                        SectionPos radeoniumPosition = new SectionPos(
+                                minecraftPosition.x(), minecraftPosition.y(), minecraftPosition.z());
+                        MinecraftSectionGpuCache.LayerBuffers modelOwned =
+                                RadeoniumClient.minecraftGpuCache().layerBuffers(
+                                        radeoniumPosition, layer, cameraPosition);
+                        boolean compatibleModelGeometry = isCompatibleModelGeometry(
+                                modelOwned, layer.pipeline(false).getVertexFormatBinding(0));
+                        if (compatibleModelGeometry && sectionDraw == null) {
+                            sectionDraw = modelOwnedDraw(modelOwned);
+                        }
 
-                        if (sectionDraw == null || slice == null
-                                || (sectionDraw.hasCustomIndexBuffer() && slice.indexBuffer() == null)) {
+                        // Radeonium-owned model buffers carry their own draw count and
+                        // sequential index layout. Ask Minecraft for a slice only when
+                        // the vanilla fallback or copied-vanilla path is actually needed.
+                        SectionRenderDispatcher.RenderSectionBufferSlice slice = compatibleModelGeometry
+                                ? null : dispatcher.getRenderSectionSlice(mesh, layer);
+
+                        if (!compatibleModelGeometry && (sectionDraw == null || slice == null
+                                || (sectionDraw.hasCustomIndexBuffer() && slice.indexBuffer() == null))) {
                             continue;
                         }
 
@@ -175,16 +201,9 @@ public final class RadeoniumChunkSectionsToRender {
                         IndexType indexType = null;
                         int indexCount = sectionDraw.indexCount();
 
-                        net.minecraft.core.SectionPos minecraftPosition = net.minecraft.core.SectionPos.of(section.getSectionNode());
-                        SectionPos radeoniumPosition = new SectionPos(
-                                minecraftPosition.x(), minecraftPosition.y(), minecraftPosition.z());
-                        MinecraftSectionGpuCache.LayerBuffers modelOwned =
-                                RadeoniumClient.minecraftGpuCache().layerBuffers(
-                                        radeoniumPosition, layer, cameraPosition);
                         MinecraftCompiledGeometryGpuCache.LayerBuffers owned =
                                 RadeoniumClient.compiledGeometryGpuCache().layerBuffers(minecraftPosition, layer);
 
-                        boolean compatibleModelGeometry = isCompatibleModelGeometry(modelOwned, format);
                         boolean compatibleOwnedGeometry = !compatibleModelGeometry
                                 && isCompatibleOwnedGeometry(owned, format, sectionDraw);
                         TerrainRenderDiagnostics.Source drawSource;
