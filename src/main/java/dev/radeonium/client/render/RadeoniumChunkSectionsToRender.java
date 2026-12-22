@@ -30,9 +30,10 @@ import java.util.Set;
 
 /**
  * Builds Radeonium's terrain submission list from the live visible section set.
- * It currently reuses Minecraft's compiled section buffers and vertex formats,
- * but Radeonium owns the section traversal, layer draw lists, ordering and
- * terrain/section uniform construction passed into the frame graph.
+ * Radeonium-owned model buffers now provide their own per-layer draw counts and
+ * sequential-index metadata, so those draws no longer require Minecraft's
+ * SectionDraw or render-section buffer slice. Vanilla section visibility and
+ * fallback geometry remain in use until independent compilation is complete.
  */
 public final class RadeoniumChunkSectionsToRender {
     private RadeoniumChunkSectionsToRender() {}
